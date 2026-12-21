@@ -1,0 +1,20 @@
+{
+  "name": "@techfusion/alchemy-cli",
+  "version": "1.1.0",
+  "description": "Standalone CLI for Alchemy CRM & Multichannel Outreach (human & AI agent friendly).",
+  "type": "module",
+  "bin": {
+    "alchemy": "./bin/alchemy.mjs"
+  },
+  "files": [
+    "bin/",
+    "src/"
+  ],
+  "scripts": {
+    "test": "node --test tests/*.test.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "license": "MIT"
+}
