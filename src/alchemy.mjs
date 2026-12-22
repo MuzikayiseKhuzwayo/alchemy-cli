@@ -307,8 +307,10 @@ function printHelp(stdout) {
       '',
       'Multichannel Outreach:',
       '  alchemy outreach metadata',
-      '  alchemy outreach campaigns list [--platform linkedin]',
+      '  alchemy outreach campaigns list [--platform linkedin] [--status active]',
+      '  alchemy outreach campaigns get <id>',
       '  alchemy outreach campaigns create --data \'{"name":"...","platform":"linkedin"}\'',
+      '  alchemy outreach campaigns update <id>|--all-active [--start-hour 6] [--end-hour 21] [--status active|paused] [--data \'{...}\'] [--dry-run]',
       '  alchemy outreach ingest --file leads.jsonl [--dry-run]',
       '  alchemy outreach analytics',
       '  alchemy outreach status',
@@ -582,6 +584,18 @@ export async function runCli(argv, io = {}) {
           printOutput(res.data, { stdout });
           return 0;
         }
+        if (action === 'get') {
+          if (!id) throw new Error('Missing campaign id. Usage: alchemy outreach campaigns get <id>');
+          const res = await apiRequest({
+            baseUrl,
+            token,
+            method: 'GET',
+            route: `/outreach/campaigns/${encodeURIComponent(id)}`,
+            fetchImpl,
+          });
+          printOutput(res.data, { stdout });
+          return 0;
+        }
         if (action === 'create') {
           const body = parseJsonInput(flags) || {};
           if (dryRun) {
@@ -589,6 +603,88 @@ export async function runCli(argv, io = {}) {
             return 0;
           }
           const res = await apiRequest({ baseUrl, token, method: 'POST', route: '/outreach/campaigns', body, fetchImpl });
+          printOutput(res.data, { stdout });
+          return 0;
+        }
+        if (action === 'update') {
+          const body = { ...(parseJsonInput(flags) || {}) };
+          if (flags['start-hour'] !== undefined) body.active_start_hour = Number(flags['start-hour']);
+          if (flags['end-hour'] !== undefined) body.active_end_hour = Number(flags['end-hour']);
+          if (flags.timezone !== undefined) body.timezone = String(flags.timezone);
+          if (flags.status !== undefined) body.status = String(flags.status);
+          if (flags.name !== undefined) body.name = String(flags.name);
+          if (flags['daily-connect-limit'] !== undefined) body.daily_connect_limit = Number(flags['daily-connect-limit']);
+          if (flags['daily-dm-limit'] !== undefined) body.daily_dm_limit = Number(flags['daily-dm-limit']);
+          if (flags['weekly-connect-limit'] !== undefined) body.weekly_connect_limit = Number(flags['weekly-connect-limit']);
+          if (flags['weekly-dm-limit'] !== undefined) body.weekly_dm_limit = Number(flags['weekly-dm-limit']);
+
+          if (Object.keys(body).length === 0) {
+            throw new Error('No update fields provided. Pass --data \'{...}\' or flags like --start-hour 6 --end-hour 21.');
+          }
+
+          if (flags['all-active']) {
+            const listRes = await apiRequest({
+              baseUrl,
+              token,
+              method: 'GET',
+              route: '/outreach/campaigns',
+              query: { platform: flags.platform, status: 'active' },
+              fetchImpl,
+            });
+            const campaigns = Array.isArray(listRes.data?.data) ? listRes.data.data : [];
+            if (dryRun) {
+              printOutput(
+                {
+                  dry_run: true,
+                  method: 'PATCH',
+                  matched: campaigns.length,
+                  targets: campaigns.map((c) => ({
+                    id: c.id,
+                    name: c.name,
+                    platform: c.platform,
+                    current_start_hour: c.active_start_hour,
+                    current_end_hour: c.active_end_hour,
+                  })),
+                  body,
+                },
+                { stdout }
+              );
+              return 0;
+            }
+            const updated = [];
+            for (const c of campaigns) {
+              const res = await apiRequest({
+                baseUrl,
+                token,
+                method: 'PATCH',
+                route: `/outreach/campaigns/${encodeURIComponent(c.id)}`,
+                body,
+                fetchImpl,
+              });
+              updated.push(res.data?.data ?? res.data);
+            }
+            printOutput({ updated: updated.length, data: updated }, { stdout });
+            return 0;
+          }
+
+          if (!id) {
+            throw new Error('Missing campaign id (or pass --all-active). Usage: alchemy outreach campaigns update <id> --data \'{...}\'');
+          }
+          if (dryRun) {
+            printOutput(
+              { dry_run: true, method: 'PATCH', route: `/outreach/campaigns/${encodeURIComponent(id)}`, body },
+              { stdout }
+            );
+            return 0;
+          }
+          const res = await apiRequest({
+            baseUrl,
+            token,
+            method: 'PATCH',
+            route: `/outreach/campaigns/${encodeURIComponent(id)}`,
+            body,
+            fetchImpl,
+          });
           printOutput(res.data, { stdout });
           return 0;
         }

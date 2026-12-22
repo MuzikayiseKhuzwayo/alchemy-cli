@@ -1,13 +1,14 @@
-export const SKILL_VERSION = '1.1.0';
+export const SKILL_VERSION = '1.2.0';
 
 export const FULL_SKILL_MARKDOWN = `---
 name: alchemy
 description: >-
   Operate the user's Alchemy CRM & Multichannel Outreach workspace
   (https://engine.techfusion-alchemy.xyz) via the standalone alchemy CLI or
-  Hosted MCP server. Push leads, inspect campaigns, manage deals/tasks/quotes/
-  invoices, draft social replies, and query multichannel analytics with
-  workspace-pinned, server-enforced scoped API keys.
+  Hosted MCP server. Push leads, inspect & update campaigns (schedules, limits,
+  status, sequences), manage deals/tasks/quotes/invoices, draft social replies,
+  and query multichannel analytics with workspace-pinned, server-enforced scoped
+  API keys.
 metadata:
   version: "${SKILL_VERSION}"
 ---
@@ -31,10 +32,14 @@ alchemy skill get -o <skills-dir>/alchemy/SKILL.md
 
 ## 2. Core Commands (Always Prefer \`--dry-run\` Before Mutating)
 
-### Push Leads & Multichannel Outreach
+### Push Leads & Multichannel Outreach Campaigns
 \`\`\`bash
 alchemy outreach metadata
-alchemy outreach campaigns list --platform linkedin
+alchemy outreach campaigns list [--platform linkedin] [--status active]
+alchemy outreach campaigns get <campaign_id>
+alchemy outreach campaigns update <campaign_id> --data '{"active_start_hour":6,"active_end_hour":21}' --dry-run
+alchemy outreach campaigns update --all-active --start-hour 6 --end-hour 21 --dry-run
+alchemy outreach campaigns update <campaign_id> --status paused --dry-run
 alchemy leads push --name "Jane Doe" --company "Acme Realty" --linkedin "https://www.linkedin.com/in/janedoe/" --dry-run
 alchemy leads push --file leads.jsonl
 \`\`\`
@@ -62,9 +67,10 @@ alchemy mcp info
 Any MCP-capable client can connect directly via Streamable HTTP JSON-RPC:
 - Endpoint: \`https://engine.techfusion-alchemy.xyz/mcp\` (or \`https://engine.techfusion-alchemy.xyz/crm/api/v2/mcp\`)
 - Auth Header: \`Authorization: Bearer <scoped-api-key>\`
+- Campaign management tools: \`alchemy_list_campaigns\`, \`alchemy_update_campaign\`
 
 ## 4. Scope Safety Rules
 - Every key is pinned to a single workspace (\`team:<id>\`) and enforced server-side.
-- Default Agent keys grant \`crm:read\`, \`crm:write\`, \`outreach:read\`, \`outreach:ingest\`, and \`outreach:draft\`.
+- Default Agent keys grant \`crm:read\`, \`crm:write\` (includes updating campaign schedules, limits, and status), \`outreach:read\`, \`outreach:ingest\`, and \`outreach:draft\`.
 - Elevated scopes (\`outreach:enroll\`, \`outreach:send\`, \`crm:delete\`, \`ops:admin\`) return \`HTTP 403\` with \`required_scope\` unless explicitly enabled when minting the key. Never attempt to bypass scope errors — tell the user which scope is missing and direct them to \`https://engine.techfusion-alchemy.xyz/crm/extension\`.
 `;

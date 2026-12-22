@@ -140,7 +140,8 @@ test('alchemy skill get -o writes bundled versioned SKILL.md without network', a
     assert.equal(meta.installed_to, skillOut);
 
     const written = fs.readFileSync(skillOut, 'utf8');
-    assert.match(written, /metadata:\s*\n\s*version:\s*"1\.1\.0"/);
+    assert.match(written, /metadata:\s*\n\s*version:\s*"1\.2\.0"/);
+    assert.match(written, /alchemy outreach campaigns update/);
     assert.match(written, /alchemy skill get -o/);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
@@ -194,6 +195,81 @@ test('alchemy setup completes 1-click localhost browser callback login flow', as
 
     const saved = JSON.parse(fs.readFileSync(configPath, 'utf8'));
     assert.equal(saved.token, 'alc_browser_tok_999');
+  } finally {
+    server.close();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('alchemy outreach campaigns get and update support single id, --all-active, and --dry-run', async () => {
+  const calls = [];
+  const { server, baseUrl } = await startMockServer(({ method, url, body }) => {
+    calls.push({ method, url, body });
+    if (method === 'GET' && url === '/crm/api/v2/outreach/campaigns?status=active') {
+      return {
+        status: 200,
+        body: {
+          data: [
+            { id: 'camp-1', name: 'Camp 1', platform: 'linkedin', status: 'active', active_start_hour: 8, active_end_hour: 18 },
+            { id: 'camp-2', name: 'Camp 2', platform: 'email', status: 'active', active_start_hour: 8, active_end_hour: 18 },
+          ],
+        },
+      };
+    }
+    if (method === 'GET' && url === '/crm/api/v2/outreach/campaigns/camp-1') {
+      return {
+        status: 200,
+        body: { data: { id: 'camp-1', name: 'Camp 1', active_start_hour: 8, active_end_hour: 18 } },
+      };
+    }
+    if (method === 'PATCH' && url.startsWith('/crm/api/v2/outreach/campaigns/')) {
+      const id = url.split('/').pop();
+      return {
+        status: 200,
+        body: { data: { id, ...body } },
+      };
+    }
+    return { status: 404, body: { message: 'Not found' } };
+  });
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'alchemy-camp-'));
+  const configPath = path.join(tmpDir, 'config.json');
+  fs.writeFileSync(configPath, JSON.stringify({ baseUrl, token: 'alc_test_123' }));
+
+  try {
+    // 1. get single campaign
+    const getOut = makeStream();
+    assert.equal(await runCli(['outreach', 'campaigns', 'get', 'camp-1'], { stdout: getOut, stderr: makeStream(), configPath }), 0);
+    assert.equal(JSON.parse(getOut.text()).data.id, 'camp-1');
+
+    // 2. dry-run single update makes no PATCH call
+    const dryOut = makeStream();
+    assert.equal(
+      await runCli(['outreach', 'campaigns', 'update', 'camp-1', '--start-hour', '6', '--end-hour', '21', '--dry-run'], {
+        stdout: dryOut,
+        stderr: makeStream(),
+        configPath,
+      }),
+      0
+    );
+    const dryJson = JSON.parse(dryOut.text());
+    assert.equal(dryJson.dry_run, true);
+    assert.equal(dryJson.method, 'PATCH');
+    assert.deepEqual(dryJson.body, { active_start_hour: 6, active_end_hour: 21 });
+
+    // 3. --all-active live update patches both active campaigns
+    const allOut = makeStream();
+    assert.equal(
+      await runCli(['outreach', 'campaigns', 'update', '--all-active', '--start-hour', '6', '--end-hour', '21'], {
+        stdout: allOut,
+        stderr: makeStream(),
+        configPath,
+      }),
+      0
+    );
+    const allJson = JSON.parse(allOut.text());
+    assert.equal(allJson.updated, 2);
+    assert.equal(calls.filter((c) => c.method === 'PATCH').length, 2);
   } finally {
     server.close();
     fs.rmSync(tmpDir, { recursive: true, force: true });
