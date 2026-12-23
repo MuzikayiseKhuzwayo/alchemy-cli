@@ -311,7 +311,7 @@ function printHelp(stdout) {
       '  alchemy outreach campaigns get <id>',
       '  alchemy outreach campaigns create --data \'{"name":"...","platform":"linkedin"}\'',
       '  alchemy outreach campaigns update <id>|--all-active [--start-hour 6] [--end-hour 21] [--status active|paused] [--data \'{...}\'] [--dry-run]',
-      '  alchemy outreach campaigns setup <id> [--blueprint <key>] [--file <path.json>] [--data \'{...}\'] [--dry-run]',
+      '  alchemy outreach campaigns setup <id> [--blueprint <key>] [--with-sequence] [--file <path.json>] [--data \'{...}\'] [--dry-run]',
       '  alchemy outreach campaigns reset <id> --scope config|assets|recipients|all [--blueprint <key>] [--confirm] [--dry-run]',
       '  alchemy outreach ingest --file leads.jsonl [--dry-run]',
       '  alchemy outreach analytics',
@@ -692,11 +692,14 @@ export async function runCli(argv, io = {}) {
         }
         if (action === 'setup') {
           if (!id) {
-            throw new Error('Missing campaign id. Usage: alchemy outreach campaigns setup <id> [--blueprint <key>] [--file <path.json>] [--data \'{...}\'] [--dry-run]');
+            throw new Error('Missing campaign id. Usage: alchemy outreach campaigns setup <id> [--blueprint <key>] [--with-sequence] [--file <path.json>] [--data \'{...}\'] [--dry-run]');
           }
           const body = { ...(parseJsonInput(flags) || {}) };
           if (typeof flags.blueprint === 'string' && flags.blueprint.trim() !== '') {
             body.blueprint_key = flags.blueprint.trim();
+          }
+          if (flags['with-sequence'] === true || flags['with-sequence'] === 'true') {
+            body.include_sequence = true;
           }
           if (dryRun) {
             body.dry_run = true;

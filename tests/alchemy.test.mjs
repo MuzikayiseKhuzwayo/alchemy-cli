@@ -140,9 +140,10 @@ test('alchemy skill get -o writes bundled versioned SKILL.md without network', a
     assert.equal(meta.installed_to, skillOut);
 
     const written = fs.readFileSync(skillOut, 'utf8');
-    assert.match(written, /metadata:\s*\n\s*version:\s*"1\.3\.0"/);
+    assert.match(written, /metadata:\s*\n\s*version:\s*"1\.3\.1"/);
     assert.match(written, /alchemy outreach campaigns update/);
     assert.match(written, /alchemy outreach campaigns setup/);
+    assert.match(written, /--with-sequence/);
     assert.match(written, /alchemy outreach campaigns reset/);
     assert.match(written, /alchemy skill get -o/);
   } finally {
@@ -278,7 +279,7 @@ test('alchemy outreach campaigns get and update support single id, --all-active,
   }
 });
 
-test('alchemy outreach campaigns setup and reset forward blueprint, file, scope, confirm, and dry-run flags', async () => {
+test('alchemy outreach campaigns setup and reset forward blueprint, --with-sequence, file, scope, confirm, and server-side dry-run flags', async () => {
   const calls = [];
   const { server, baseUrl } = await startMockServer(({ method, url, body }) => {
     calls.push({ method, url, body });
@@ -288,6 +289,10 @@ test('alchemy outreach campaigns setup and reset forward blueprint, file, scope,
         body: {
           dry_run: Boolean(body?.dry_run),
           blueprint_applied: body?.blueprint_key ?? null,
+          changes: {
+            reply_booking_url: { from: null, to: body?.reply_booking_url ?? null },
+            include_sequence: { from: false, to: Boolean(body?.include_sequence) },
+          },
           data: { id: 'camp-1', ...body },
         },
       };
@@ -302,6 +307,8 @@ test('alchemy outreach campaigns setup and reset forward blueprint, file, scope,
           dry_run: Boolean(body?.dry_run),
           scope: body?.scope,
           blueprint_applied: body?.blueprint_key ?? null,
+          changes: { brand_kit_json: { from: 'paper', to: 'obsidian' } },
+          assets_marked_for_regeneration: body?.scope === 'assets' ? 3 : 0,
           recipients_reset: body?.scope === 'recipients' ? 2 : 0,
           recipients_preserved_sent: body?.scope === 'recipients' ? 1 : 0,
         },
@@ -320,31 +327,37 @@ test('alchemy outreach campaigns setup and reset forward blueprint, file, scope,
   );
 
   try {
-    // 1. setup with --blueprint, --file, and --dry-run
+    // 1. setup with --blueprint, --with-sequence, --file, and server-side --dry-run
     const setupOut = makeStream();
     const setupCode = await runCli(
-      ['outreach', 'campaigns', 'setup', 'camp-1', '--blueprint', 'skool_community_owner', '--file', payloadFile, '--dry-run'],
+      ['outreach', 'campaigns', 'setup', 'camp-1', '--blueprint', 'skool_community_owner', '--with-sequence', '--file', payloadFile, '--dry-run'],
       { stdout: setupOut, stderr: makeStream(), configPath }
     );
     assert.equal(setupCode, 0);
+    assert.equal(calls.length, 1);
     const setupJson = JSON.parse(setupOut.text());
     assert.equal(setupJson.dry_run, true);
     assert.equal(setupJson.blueprint_applied, 'skool_community_owner');
+    assert.equal(setupJson.changes.include_sequence.to, true);
     assert.equal(calls[0].body.reply_booking_url, 'https://cal.com/alchemy/15min');
     assert.equal(calls[0].body.priority, 20);
+    assert.equal(calls[0].body.include_sequence, true);
     assert.equal(calls[0].body.dry_run, true);
 
-    // 2. reset config with --blueprint and --dry-run
+    // 2. reset config with --blueprint and server-side --dry-run
     const resetCfgOut = makeStream();
     const resetCfgCode = await runCli(
       ['outreach', 'campaigns', 'reset', 'camp-1', '--scope', 'config', '--blueprint', 'b2b_diagnostic', '--dry-run'],
       { stdout: resetCfgOut, stderr: makeStream(), configPath }
     );
     assert.equal(resetCfgCode, 0);
+    assert.equal(calls.length, 2);
     const resetCfgJson = JSON.parse(resetCfgOut.text());
     assert.equal(resetCfgJson.scope, 'config');
     assert.equal(resetCfgJson.blueprint_applied, 'b2b_diagnostic');
     assert.equal(resetCfgJson.dry_run, true);
+    assert.equal(resetCfgJson.changes.brand_kit_json.to, 'obsidian');
+    assert.equal(calls[1].body.dry_run, true);
 
     // 3. reset recipients with --confirm
     const resetRecipOut = makeStream();
@@ -353,6 +366,7 @@ test('alchemy outreach campaigns setup and reset forward blueprint, file, scope,
       { stdout: resetRecipOut, stderr: makeStream(), configPath }
     );
     assert.equal(resetRecipCode, 0);
+    assert.equal(calls.length, 3);
     const resetRecipJson = JSON.parse(resetRecipOut.text());
     assert.equal(resetRecipJson.scope, 'recipients');
     assert.equal(resetRecipJson.recipients_reset, 2);

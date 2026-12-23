@@ -1,4 +1,4 @@
-export const SKILL_VERSION = '1.3.0';
+export const SKILL_VERSION = '1.3.1';
 
 export const FULL_SKILL_MARKDOWN = `---
 name: alchemy
@@ -41,7 +41,7 @@ alchemy outreach campaigns get <campaign_id>
 alchemy outreach campaigns update <campaign_id> --data '{"active_start_hour":6,"active_end_hour":21}' --dry-run
 alchemy outreach campaigns update --all-active --start-hour 6 --end-hour 21 --dry-run
 alchemy outreach campaigns update <campaign_id> --status paused --dry-run
-alchemy outreach campaigns setup <campaign_id> --blueprint skool_community_owner --data '{"reply_booking_url":"https://cal.com/you/15min"}' --dry-run
+alchemy outreach campaigns setup <campaign_id> --blueprint skool_community_owner --with-sequence --data '{"reply_booking_url":"https://cal.com/you/15min"}' --dry-run
 alchemy outreach campaigns setup <campaign_id> --file campaign-setup.json
 alchemy outreach campaigns reset <campaign_id> --scope config [--blueprint b2b_diagnostic] --dry-run
 alchemy outreach campaigns reset <campaign_id> --scope assets --dry-run
@@ -59,8 +59,11 @@ alchemy leads push --file leads.jsonl
   - \`custom\` — Custom Business Blueprint (default preset: \`obsidian\`)
 - **Theme Presets (\`brand_kit_json.preset\`):**
   - \`obsidian\` (Dark Editorial), \`paper\` (Warm Executive Memo), \`clean-saas\` (Crisp Slate Briefing), \`midnight\` (Deep Navy Executive Deck)
-- **Reset Safety Rules:**
-  - Always preview with \`--dry-run\` first to inspect exact diff and counts without mutating the database.
+- **Starter Sequences (\`--with-sequence\` / \`include_sequence: true\`):**
+  - Pass \`--with-sequence\` on \`alchemy outreach campaigns setup\` to also populate the blueprint's default starter outreach sequence alongside the campaign configuration.
+- **Server-Side \`--dry-run\` Diffs & Reset Safety Rules:**
+  - Passing \`--dry-run\` to \`campaigns setup\` or \`campaigns reset\` sends \`dry_run: true\` to the live API endpoint so the server computes and returns the real \`from -> to\` \`changes\` diff, \`blueprint_applied\`, \`assets_marked_for_regeneration\`, and \`recipients_reset\` counts without mutating the database.
+  - Always preview with \`--dry-run\` first before mutating.
   - \`--scope config\` resets campaign specifics (reply grounding, \`asset_modal_*\`, \`brand_kit_json\`, \`asset_blueprint_json\`) while preserving campaign name, platform, status, and recipients.
   - \`--scope assets\` marks linked outreach assets for regeneration (\`status=pending\`, clears rendered HTML) while preserving view/event analytics history.
   - \`--scope recipients\` or \`--scope all\` requires elevated scope (\`outreach:enroll\` or \`ops:admin\`) AND explicit \`--confirm\` (returns \`HTTP 422\` without \`--confirm\` when not a \`--dry-run\`). Requeues only failed/stalled/queued rows and **never** deletes or overwrites sent/replied/completed history.
