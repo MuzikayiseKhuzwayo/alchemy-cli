@@ -311,6 +311,8 @@ function printHelp(stdout) {
       '  alchemy outreach campaigns get <id>',
       '  alchemy outreach campaigns create --data \'{"name":"...","platform":"linkedin"}\'',
       '  alchemy outreach campaigns update <id>|--all-active [--start-hour 6] [--end-hour 21] [--status active|paused] [--data \'{...}\'] [--dry-run]',
+      '  alchemy outreach campaigns setup <id> [--blueprint <key>] [--file <path.json>] [--data \'{...}\'] [--dry-run]',
+      '  alchemy outreach campaigns reset <id> --scope config|assets|recipients|all [--blueprint <key>] [--confirm] [--dry-run]',
       '  alchemy outreach ingest --file leads.jsonl [--dry-run]',
       '  alchemy outreach analytics',
       '  alchemy outreach status',
@@ -682,6 +684,57 @@ export async function runCli(argv, io = {}) {
             token,
             method: 'PATCH',
             route: `/outreach/campaigns/${encodeURIComponent(id)}`,
+            body,
+            fetchImpl,
+          });
+          printOutput(res.data, { stdout });
+          return 0;
+        }
+        if (action === 'setup') {
+          if (!id) {
+            throw new Error('Missing campaign id. Usage: alchemy outreach campaigns setup <id> [--blueprint <key>] [--file <path.json>] [--data \'{...}\'] [--dry-run]');
+          }
+          const body = { ...(parseJsonInput(flags) || {}) };
+          if (typeof flags.blueprint === 'string' && flags.blueprint.trim() !== '') {
+            body.blueprint_key = flags.blueprint.trim();
+          }
+          if (dryRun) {
+            body.dry_run = true;
+          }
+          const res = await apiRequest({
+            baseUrl,
+            token,
+            method: 'POST',
+            route: `/outreach/campaigns/${encodeURIComponent(id)}/setup`,
+            body,
+            fetchImpl,
+          });
+          printOutput(res.data, { stdout });
+          return 0;
+        }
+        if (action === 'reset') {
+          if (!id) {
+            throw new Error('Missing campaign id. Usage: alchemy outreach campaigns reset <id> --scope config|assets|recipients|all [--blueprint <key>] [--confirm] [--dry-run]');
+          }
+          const scope = typeof flags.scope === 'string' ? flags.scope.trim() : '';
+          if (!['config', 'assets', 'recipients', 'all'].includes(scope)) {
+            throw new Error('Missing or invalid --scope. Must be one of: config, assets, recipients, all.');
+          }
+          const body = { scope };
+          if (typeof flags.blueprint === 'string' && flags.blueprint.trim() !== '') {
+            body.blueprint_key = flags.blueprint.trim();
+          }
+          if (flags.confirm === true || flags.confirm === 'true') {
+            body.confirm = true;
+          }
+          if (dryRun) {
+            body.dry_run = true;
+          }
+          const res = await apiRequest({
+            baseUrl,
+            token,
+            method: 'POST',
+            route: `/outreach/campaigns/${encodeURIComponent(id)}/reset`,
             body,
             fetchImpl,
           });
