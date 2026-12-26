@@ -140,11 +140,16 @@ test('alchemy skill get -o writes bundled versioned SKILL.md without network', a
     assert.equal(meta.installed_to, skillOut);
 
     const written = fs.readFileSync(skillOut, 'utf8');
-    assert.match(written, /metadata:\s*\n\s*version:\s*"1\.4\.0"/);
+    assert.match(written, /metadata:\s*\n\s*version:\s*"1\.5\.0"/);
     assert.match(written, /alchemy outreach campaigns update/);
     assert.match(written, /alchemy outreach campaigns setup/);
-    assert.match(written, /\/crm\/api\/v2\/meetings\/prep/);
-    assert.match(written, /\/crm\/api\/v2\/meetings\/performance\/report/);
+    assert.match(written, /alchemy meetings list/);
+    assert.match(written, /alchemy meetings prep --criterion/);
+    assert.match(written, /alchemy meetings ingest --provider/);
+    assert.match(written, /alchemy meetings close/);
+    assert.match(written, /alchemy meetings audit/);
+    assert.match(written, /alchemy meetings report --days 30/);
+    assert.match(written, /alchemy_meeting_prep/);
     assert.match(written, /--with-sequence/);
     assert.match(written, /alchemy outreach campaigns reset/);
     assert.match(written, /alchemy skill get -o/);
@@ -374,6 +379,206 @@ test('alchemy outreach campaigns setup and reset forward blueprint, --with-seque
     assert.equal(resetRecipJson.recipients_reset, 2);
     assert.equal(resetRecipJson.recipients_preserved_sent, 1);
     assert.equal(calls[2].body.confirm, true);
+  } finally {
+    server.close();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('alchemy meetings subcommands cover list, prep, ingest, close, audit, report, and --dry-run', async () => {
+  const calls = [];
+  const { server, baseUrl } = await startMockServer(({ method, url, body }) => {
+    calls.push({ method, url, body });
+    if (method === 'GET' && url.startsWith('/crm/api/v2/meetings/outcomes')) {
+      return {
+        status: 200,
+        body: {
+          data: [{ id: 12, mode: 'external_revenue', series_key: 'acme-pilot', outcome_status: 'hit', lag_status: 'pending_7d' }],
+        },
+      };
+    }
+    if (method === 'POST' && url === '/crm/api/v2/meetings/prep') {
+      return {
+        status: 201,
+        body: {
+          data: { id: 12, success_criterion: body.success_criterion, mode: body.mode || 'external_revenue' },
+        },
+      };
+    }
+    if (method === 'POST' && url === '/crm/api/v2/meetings/artifacts/google_meet_gemini') {
+      return {
+        status: 201,
+        body: {
+          data: { id: 12, source_provider: 'google_meet_gemini', host_talk_share_pct: 32.5 },
+          diagnostics: { flags: [] },
+          tasks_created: body.create_tasks ? 1 : 0,
+        },
+      };
+    }
+    if (method === 'POST' && url === '/crm/api/v2/meetings/outcomes/12/close') {
+      return {
+        status: 200,
+        body: {
+          data: { id: 12, outcome_status: body.outcome_status, artifact_type: body.artifact_type ?? null, closer_score: body.closer_score ?? null },
+        },
+      };
+    }
+    if (method === 'POST' && url === '/crm/api/v2/meetings/outcomes/12/audit-lag') {
+      return {
+        status: 200,
+        body: {
+          data: { id: 12, lag_status: body.status, defect_code: body.defect_code ?? null },
+        },
+      };
+    }
+    if (method === 'GET' && url.startsWith('/crm/api/v2/meetings/performance/report')) {
+      return {
+        status: 200,
+        body: {
+          data: { window_days: 14, metrics: { show_rate_pct: 85.0, verified_hit_rate_pct: 75.0 }, hard_triggers: [] },
+        },
+      };
+    }
+    return { status: 404, body: { message: 'Not found' } };
+  });
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'alchemy-meetings-'));
+  const configPath = path.join(tmpDir, 'config.json');
+  const notesPath = path.join(tmpDir, 'notes.md');
+  fs.writeFileSync(configPath, JSON.stringify({ baseUrl, token: 'alc_test_123' }));
+  fs.writeFileSync(notesPath, '## **Acme Pilot**\n\nMuzi: Welcome!\nAlex: Ready to start the pilot.\n');
+
+  try {
+    // 1. list with filters
+    const listOut = makeStream();
+    assert.equal(
+      await runCli(['meetings', 'list', '--mode', 'external_revenue', '--series', 'acme-pilot', '--pending-lag'], {
+        stdout: listOut,
+        stderr: makeStream(),
+        configPath,
+      }),
+      0
+    );
+    assert.equal(calls[0].method, 'GET');
+    assert.equal(calls[0].url, '/crm/api/v2/meetings/outcomes?mode=external_revenue&series_key=acme-pilot&pending_lag=1');
+    assert.equal(JSON.parse(listOut.text()).data[0].id, 12);
+
+    // 2. prep dry-run (no network call) & live
+    const prepDryOut = makeStream();
+    assert.equal(
+      await runCli(
+        ['meetings', 'prep', '--criterion', 'Lock pilot scope', '--lead', '108', '--booking', '42', '--mode', 'external_revenue', '--series', 'acme-pilot', '--dry-run'],
+        { stdout: prepDryOut, stderr: makeStream(), configPath }
+      ),
+      0
+    );
+    assert.equal(calls.length, 1);
+    const prepDryJson = JSON.parse(prepDryOut.text());
+    assert.equal(prepDryJson.dry_run, true);
+    assert.equal(prepDryJson.route, '/meetings/prep');
+    assert.equal(prepDryJson.body.lead_id, 108);
+    assert.equal(prepDryJson.body.pre_call_booking_id, 42);
+
+    const prepOut = makeStream();
+    assert.equal(
+      await runCli(
+        ['meetings', 'prep', '--criterion', 'Lock pilot scope', '--lead', '108', '--booking', '42', '--mode', 'external_revenue', '--series', 'acme-pilot'],
+        { stdout: prepOut, stderr: makeStream(), configPath }
+      ),
+      0
+    );
+    assert.equal(calls.length, 2);
+    assert.equal(calls[1].url, '/crm/api/v2/meetings/prep');
+    assert.equal(calls[1].body.success_criterion, 'Lock pilot scope');
+
+    // 3. ingest dry-run & live with markdown file + --create-tasks
+    const ingestDryOut = makeStream();
+    assert.equal(
+      await runCli(
+        ['meetings', 'ingest', '--provider', 'google_meet_gemini', '--file', notesPath, '--host', 'Muzi', '--mode', 'external_revenue', '--series', 'acme-pilot', '--create-tasks', '--dry-run'],
+        { stdout: ingestDryOut, stderr: makeStream(), configPath }
+      ),
+      0
+    );
+    assert.equal(calls.length, 2);
+    const ingestDryJson = JSON.parse(ingestDryOut.text());
+    assert.equal(ingestDryJson.dry_run, true);
+    assert.equal(ingestDryJson.route, '/meetings/artifacts/google_meet_gemini');
+    assert.match(ingestDryJson.body.raw_markdown, /Acme Pilot/);
+    assert.equal(ingestDryJson.body.create_tasks, true);
+
+    const ingestOut = makeStream();
+    assert.equal(
+      await runCli(
+        ['meetings', 'ingest', '--provider', 'google_meet_gemini', '--file', notesPath, '--host', 'Muzi', '--mode', 'external_revenue', '--series', 'acme-pilot', '--create-tasks'],
+        { stdout: ingestOut, stderr: makeStream(), configPath }
+      ),
+      0
+    );
+    assert.equal(calls.length, 3);
+    assert.equal(calls[2].url, '/crm/api/v2/meetings/artifacts/google_meet_gemini');
+    assert.equal(JSON.parse(ingestOut.text()).tasks_created, 1);
+
+    // 4. close dry-run & live
+    const closeDryOut = makeStream();
+    assert.equal(
+      await runCli(
+        ['meetings', 'close', '12', '--outcome', 'hit', '--artifact-type', 'next_meeting', '--artifact', 'Kickoff booked', '--closer-score', '6', '--dry-run'],
+        { stdout: closeDryOut, stderr: makeStream(), configPath }
+      ),
+      0
+    );
+    assert.equal(calls.length, 3);
+    assert.equal(JSON.parse(closeDryOut.text()).body.closer_score, 6);
+
+    const closeOut = makeStream();
+    assert.equal(
+      await runCli(
+        ['meetings', 'close', '12', '--outcome', 'hit', '--artifact-type', 'next_meeting', '--artifact', 'Kickoff booked', '--closer-score', '6'],
+        { stdout: closeOut, stderr: makeStream(), configPath }
+      ),
+      0
+    );
+    assert.equal(calls.length, 4);
+    assert.equal(calls[3].url, '/crm/api/v2/meetings/outcomes/12/close');
+    assert.equal(calls[3].body.artifact_summary, 'Kickoff booked');
+    assert.equal(calls[3].body.closer_score, 6);
+
+    // 5. audit dry-run & live
+    const auditDryOut = makeStream();
+    assert.equal(
+      await runCli(['meetings', 'audit', '12', '--status', 'false_hit', '--defect', 'hollow_close', '--dry-run'], {
+        stdout: auditDryOut,
+        stderr: makeStream(),
+        configPath,
+      }),
+      0
+    );
+    assert.equal(calls.length, 4);
+    assert.equal(JSON.parse(auditDryOut.text()).body.defect_code, 'hollow_close');
+
+    const auditOut = makeStream();
+    assert.equal(
+      await runCli(['meetings', 'audit', '12', '--status', 'verified'], {
+        stdout: auditOut,
+        stderr: makeStream(),
+        configPath,
+      }),
+      0
+    );
+    assert.equal(calls.length, 5);
+    assert.equal(calls[4].url, '/crm/api/v2/meetings/outcomes/12/audit-lag');
+    assert.equal(JSON.parse(auditOut.text()).data.lag_status, 'verified');
+
+    // 6. report
+    const reportOut = makeStream();
+    assert.equal(
+      await runCli(['meetings', 'report', '--days', '14'], { stdout: reportOut, stderr: makeStream(), configPath }),
+      0
+    );
+    assert.equal(calls.length, 6);
+    assert.equal(calls[5].url, '/crm/api/v2/meetings/performance/report?days=14');
+    assert.equal(JSON.parse(reportOut.text()).data.metrics.show_rate_pct, 85);
   } finally {
     server.close();
     fs.rmSync(tmpDir, { recursive: true, force: true });

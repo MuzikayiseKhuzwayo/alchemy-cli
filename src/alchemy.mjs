@@ -322,6 +322,14 @@ function printHelp(stdout) {
       '  alchemy outreach assets catalog|list|generate|upload',
       '  alchemy outreach comments draft --data \'{...}\'',
       '',
+      'Meetings (Prep, Ingest, Close, Lag Audit & Insights):',
+      '  alchemy meetings list [--mode external_revenue|internal_ops] [--series <key>] [--pending-lag]',
+      '  alchemy meetings prep --criterion "..." [--lead <id>] [--booking <id>] [--mode external_revenue] [--series <key>] [--dry-run]',
+      '  alchemy meetings ingest --provider <provider> --file <path> [--host "..."] [--mode ...] [--series ...] [--create-tasks] [--dry-run]',
+      '  alchemy meetings close <id> --outcome hit|miss [--artifact-type ...] [--artifact "..."] [--defect ...] [--closer-score 0-7] [--dry-run]',
+      '  alchemy meetings audit <id> --status verified|false_hit [--defect ...] [--dry-run]',
+      '  alchemy meetings report [--days 30]',
+      '',
       'System:',
       '  alchemy system health|sync-stages|generate-tasks',
       '',
@@ -833,6 +841,176 @@ export async function runCli(argv, io = {}) {
         return 0;
       }
       throw new Error(`Unknown outreach subcommand: ${sub || '(none)'}`);
+    }
+
+    if (cmd === 'meetings') {
+      const sub = positionals[1] || 'list';
+      const id = positionals[2];
+
+      if (sub === 'list') {
+        const query = {
+          mode: flags.mode,
+          series_key: flags.series,
+          attendance_status: flags.attendance,
+          lag_status: flags['lag-status'],
+          limit: flags.limit,
+        };
+        if (flags['pending-lag'] === true || flags['pending-lag'] === 'true' || flags['pending-lag'] === '1') {
+          query.pending_lag = '1';
+        }
+        const res = await apiRequest({
+          baseUrl,
+          token,
+          method: 'GET',
+          route: '/meetings/outcomes',
+          query,
+          fetchImpl,
+        });
+        printOutput(res.data, { stdout });
+        return 0;
+      }
+
+      if (sub === 'report') {
+        const res = await apiRequest({
+          baseUrl,
+          token,
+          method: 'GET',
+          route: '/meetings/performance/report',
+          query: { days: flags.days },
+          fetchImpl,
+        });
+        printOutput(res.data, { stdout });
+        return 0;
+      }
+
+      if (sub === 'prep') {
+        const body = { ...(parseJsonInput(flags) || {}) };
+        if (typeof flags.criterion === 'string' && flags.criterion.trim() !== '') {
+          body.success_criterion = flags.criterion.trim();
+        }
+        if (flags.lead !== undefined) body.lead_id = Number(flags.lead);
+        if (flags.deal !== undefined) body.deal_id = Number(flags.deal);
+        if (flags.booking !== undefined) body.pre_call_booking_id = Number(flags.booking);
+        if (flags.meeting !== undefined) body.meeting_id = Number(flags.meeting);
+        if (typeof flags.mode === 'string' && flags.mode.trim() !== '') body.mode = flags.mode.trim();
+        if (typeof flags.series === 'string' && flags.series.trim() !== '') body.series_key = flags.series.trim();
+        if (typeof flags.topic === 'string' && flags.topic.trim() !== '') body.decision_topic_key = flags.topic.trim();
+        if (typeof flags.title === 'string' && flags.title.trim() !== '') body.title = flags.title.trim();
+        if (typeof flags['meeting-at'] === 'string' && flags['meeting-at'].trim() !== '') body.meeting_at = flags['meeting-at'].trim();
+        if (typeof flags.context === 'string' && flags.context.trim() !== '') body.prospect_context = flags.context.trim();
+
+        if (!body.success_criterion || String(body.success_criterion).trim() === '') {
+          throw new Error('Missing --criterion. Usage: alchemy meetings prep --criterion "..." [--lead <id>] [--booking <id>] [--mode external_revenue] [--series <key>] [--dry-run]');
+        }
+
+        if (dryRun) {
+          printOutput({ dry_run: true, method: 'POST', route: '/meetings/prep', body }, { stdout });
+          return 0;
+        }
+        const res = await apiRequest({ baseUrl, token, method: 'POST', route: '/meetings/prep', body, fetchImpl });
+        printOutput(res.data, { stdout });
+        return 0;
+      }
+
+      if (sub === 'ingest') {
+        const provider = typeof flags.provider === 'string' ? flags.provider.trim() : '';
+        if (!provider) {
+          throw new Error('Missing --provider. Usage: alchemy meetings ingest --provider <provider> --file <path> [--host "..."] [--mode ...] [--series ...] [--create-tasks] [--dry-run]');
+        }
+        const body = typeof flags.data === 'string' ? JSON.parse(flags.data) : {};
+        if (typeof flags.file === 'string' && flags.file.trim() !== '') {
+          const filePath = flags.file.trim();
+          const raw = fs.readFileSync(filePath, 'utf8');
+          const lower = filePath.toLowerCase();
+          if (lower.endsWith('.json')) {
+            Object.assign(body, JSON.parse(raw));
+          } else if (lower.endsWith('.md') || lower.endsWith('.markdown')) {
+            body.raw_markdown = raw;
+          } else {
+            body.raw_transcript = raw;
+          }
+        }
+        if (typeof flags.host === 'string' && flags.host.trim() !== '') body.host_name = flags.host.trim();
+        if (typeof flags.mode === 'string' && flags.mode.trim() !== '') body.mode = flags.mode.trim();
+        if (typeof flags.series === 'string' && flags.series.trim() !== '') body.series_key = flags.series.trim();
+        if (typeof flags.topic === 'string' && flags.topic.trim() !== '') body.decision_topic_key = flags.topic.trim();
+        if (typeof flags.title === 'string' && flags.title.trim() !== '') body.title = flags.title.trim();
+        if (flags.lead !== undefined) body.lead_id = Number(flags.lead);
+        if (flags.deal !== undefined) body.deal_id = Number(flags.deal);
+        if (flags.booking !== undefined) body.pre_call_booking_id = Number(flags.booking);
+        if (flags['outcome-id'] !== undefined) body.meeting_outcome_id = Number(flags['outcome-id']);
+        if (typeof flags['doc-id'] === 'string' && flags['doc-id'].trim() !== '') body.external_doc_id = flags['doc-id'].trim();
+        if (typeof flags['doc-url'] === 'string' && flags['doc-url'].trim() !== '') body.external_doc_url = flags['doc-url'].trim();
+        if (typeof flags['meeting-at'] === 'string' && flags['meeting-at'].trim() !== '') body.meeting_at = flags['meeting-at'].trim();
+        if (flags['create-tasks'] === true || flags['create-tasks'] === 'true') {
+          body.create_tasks = true;
+        }
+
+        if (flags.file === undefined && flags.data === undefined) {
+          throw new Error('Missing --file (or --data). Usage: alchemy meetings ingest --provider <provider> --file <path> [--create-tasks] [--dry-run]');
+        }
+
+        const route = `/meetings/artifacts/${encodeURIComponent(provider)}`;
+        if (dryRun) {
+          printOutput({ dry_run: true, method: 'POST', route, body }, { stdout });
+          return 0;
+        }
+        const res = await apiRequest({ baseUrl, token, method: 'POST', route, body, fetchImpl });
+        printOutput(res.data, { stdout });
+        return 0;
+      }
+
+      if (sub === 'close') {
+        if (!id) {
+          throw new Error('Missing meeting outcome id. Usage: alchemy meetings close <id> --outcome hit|miss [--artifact-type ...] [--artifact "..."] [--defect ...] [--closer-score 0-7] [--dry-run]');
+        }
+        const body = { ...(parseJsonInput(flags) || {}) };
+        if (typeof flags.outcome === 'string' && flags.outcome.trim() !== '') body.outcome_status = flags.outcome.trim();
+        if (typeof flags['artifact-type'] === 'string' && flags['artifact-type'].trim() !== '') body.artifact_type = flags['artifact-type'].trim();
+        if (typeof flags.artifact === 'string' && flags.artifact.trim() !== '') body.artifact_summary = flags.artifact.trim();
+        if (typeof flags.defect === 'string' && flags.defect.trim() !== '') body.defect_code = flags.defect.trim();
+        if (flags['closer-score'] !== undefined) body.closer_score = Number(flags['closer-score']);
+        if (typeof flags.attendance === 'string' && flags.attendance.trim() !== '') body.attendance_status = flags.attendance.trim();
+        if (typeof flags.topic === 'string' && flags.topic.trim() !== '') body.decision_topic_key = flags.topic.trim();
+        if (flags.deal !== undefined) body.deal_id = Number(flags.deal);
+
+        if (!['hit', 'miss'].includes(body.outcome_status) && !body.attendance_status) {
+          throw new Error('Missing or invalid --outcome. Must be "hit" or "miss".');
+        }
+
+        const route = `/meetings/outcomes/${encodeURIComponent(id)}/close`;
+        if (dryRun) {
+          printOutput({ dry_run: true, method: 'POST', route, body }, { stdout });
+          return 0;
+        }
+        const res = await apiRequest({ baseUrl, token, method: 'POST', route, body, fetchImpl });
+        printOutput(res.data, { stdout });
+        return 0;
+      }
+
+      if (sub === 'audit') {
+        if (!id) {
+          throw new Error('Missing meeting outcome id. Usage: alchemy meetings audit <id> --status verified|false_hit [--defect ...] [--dry-run]');
+        }
+        const body = { ...(parseJsonInput(flags) || {}) };
+        if (typeof flags.status === 'string' && flags.status.trim() !== '') body.status = flags.status.trim();
+        if (typeof flags.defect === 'string' && flags.defect.trim() !== '') body.defect_code = flags.defect.trim();
+
+        if (!['verified', 'false_hit'].includes(body.status)) {
+          throw new Error('Missing or invalid --status. Must be "verified" or "false_hit".');
+        }
+
+        const route = `/meetings/outcomes/${encodeURIComponent(id)}/audit-lag`;
+        if (dryRun) {
+          printOutput({ dry_run: true, method: 'POST', route, body }, { stdout });
+          return 0;
+        }
+        const res = await apiRequest({ baseUrl, token, method: 'POST', route, body, fetchImpl });
+        printOutput(res.data, { stdout });
+        return 0;
+      }
+
+      throw new Error(`Unknown meetings subcommand: ${sub}`);
     }
 
     stderr.write(`Unknown command: ${cmd}. Run \`alchemy --help\` for usage.\n`);

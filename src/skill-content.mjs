@@ -1,4 +1,4 @@
-export const SKILL_VERSION = '1.4.0';
+export const SKILL_VERSION = '1.5.0';
 
 export const FULL_SKILL_MARKDOWN = `---
 name: alchemy
@@ -90,47 +90,49 @@ alchemy mcp info
 
 ## 3. Meeting Performance, Pre-Call Prep & Insights
 
-Run the full pre-meeting and post-meeting loop from the user's local AI using the default Agent API key (\`outreach:read\` + \`outreach:draft\`) against \`https://engine.techfusion-alchemy.xyz/crm/api/v2\`:
+Run the full pre-meeting and post-meeting loop using first-class \`alchemy meetings\` commands (all mutations support \`--dry-run\`) with the default Agent API key (\`outreach:read\` + \`outreach:draft\`):
 
-### A. Get Context on Upcoming Meetings & Past Outcomes
-- List armed pre-call bookings (upcoming calls + prospect context + show-up touchpoints):
-  \`alchemy outreach precall list\` or \`GET /crm/api/v2/outreach/precall-bookings?status=armed\`
-- List meeting outcomes, series history, or 7-day lag audits due:
-  \`GET /crm/api/v2/meetings/outcomes?mode=external_revenue&limit=25\`
-  \`GET /crm/api/v2/meetings/outcomes?pending_lag=1\` *(all HIT meetings >= 7 days old awaiting verification)*
+### A. Upcoming Meetings, Outcome History & Pending 7-Day Lag Audits
+\`\`\`bash
+alchemy outreach precall list
+alchemy meetings list [--mode external_revenue|internal_ops] [--series <key>]
+alchemy meetings list --pending-lag
+\`\`\`
 
 ### B. Pre-Meeting Prep Dossier (C.L.O.S.E.R. & Internal Ops)
-Before any call, call \`POST /crm/api/v2/meetings/prep\` to lock a 1-line binary \`success_criterion\` and generate a structured \`prep_brief\` pulling linked \`Lead\`, \`Deal\`, and \`PreCallBooking\` context (including the 7-block C.L.O.S.E.R. checklist and \`<= 40%\` host talk-share cap for \`external_revenue\` calls, or pre-read/close gates for \`internal_ops\`):
-\`\`\`json
-POST /crm/api/v2/meetings/prep
-{
-  "pre_call_booking_id": 42,
-  "lead_id": 108,
-  "mode": "external_revenue",
-  "series_key": "acme-pilot",
-  "title": "Acme Outbound Pilot Discovery",
-  "meeting_at": "2026-12-28T14:00:00Z",
-  "success_criterion": "Lock 30-day pilot scope and book kickoff call on calendar",
-  "prospect_context": "3-person sales team losing inbound leads after 15 minutes"
-}
+Lock a 1-line binary \`--criterion\` and generate a structured \`prep_brief\` pulling linked \`Lead\`, \`Deal\`, and \`PreCallBooking\` context (including the 7-block C.L.O.S.E.R. checklist and \`<= 40%\` host talk-share cap for \`external_revenue\`, or pre-read/close gates for \`internal_ops\`):
+\`\`\`bash
+alchemy meetings prep --criterion "Lock 30-day pilot scope and book kickoff call" --lead 108 --booking 42 --mode external_revenue --series acme-pilot --dry-run
+alchemy meetings prep --criterion "Lock 30-day pilot scope and book kickoff call" --lead 108 --booking 42 --mode external_revenue --series acme-pilot
 \`\`\`
 
 ### C. Post-Meeting Artifact Ingestion (Provider-Agnostic)
-Ingest notes/transcripts from **any** notetaker via \`POST /crm/api/v2/meetings/artifacts/{provider}\` where \`{provider}\` is one of:
-\`google_meet_gemini\`, \`fireflies\`, \`fathom\`, \`otter\`, \`granola\`, \`read_ai\`, \`zoom\`, \`teams\`, \`email_forward\`, or \`manual\`.
-- Pass \`raw_markdown\` (e.g. exported Google Meet "Notes by Gemini" Doc), \`raw_transcript\` (plain text), or structured JSON (\`utterances\`, \`decisions\`, \`actions\`).
-- Pass \`"create_tasks": true\` to automatically spawn CRM \`Task\` records for every **owned** action (skipping \`[Unassigned]\` orphans).
+Ingest notes/transcripts from **any** notetaker (\`google_meet_gemini\`, \`fireflies\`, \`fathom\`, \`otter\`, \`granola\`, \`read_ai\`, \`zoom\`, \`teams\`, \`email_forward\`, or \`manual\`). Accepts \`.md\` (sent as \`raw_markdown\`), \`.txt\` (sent as \`raw_transcript\`), or \`.json\` (structured \`utterances\`/\`decisions\`/\`actions\`):
+\`\`\`bash
+alchemy meetings ingest --provider google_meet_gemini --file notes.md --host "Muzi" --mode external_revenue --series acme-pilot --create-tasks --dry-run
+alchemy meetings ingest --provider google_meet_gemini --file notes.md --host "Muzi" --mode external_revenue --series acme-pilot --create-tasks
+\`\`\`
+- \`--create-tasks\` spawns CRM \`Task\` records for every **owned** action (skipping \`[Unassigned]\` orphans).
 - Returns exact \`host_talk_share_pct\`, \`external_talk_share_pct\`, \`duration_minutes\`, \`orphan_action_count\`, and \`diagnostics.flags\` (\`no_show_detected\`, \`host_monologue_critical\`, \`host_talk_above_target\`, \`orphan_actions_detected\`, \`no_decisions_recorded\`). Empty or host-only transcripts auto-classify as \`no_show_external\`.
 
 ### D. Evidence-Gated Close & 7-Day Lag Audit (\`FALSE HIT\` Protection)
-- **Close a held meeting:** \`POST /crm/api/v2/meetings/outcomes/{outcome_id_or_uuid}/close\`
-  - \`outcome_status: "hit"\` requires \`artifact_type\` (\`decision\`, \`task\`, \`deal_stage\`, \`next_meeting\`, \`disqualified\`) + non-empty \`artifact_summary\` (returns \`HTTP 422\` without evidence) and arms \`lag_status: "pending_7d"\`. Optionally include \`closer_score\` (\`0-7\`) and \`closer_breakdown\`.
-  - \`outcome_status: "miss"\` requires a closed-taxonomy \`defect_code\`: \`status_theater\`, \`missing_decision_maker\`, \`unprepared_scope\`, \`orphan_action\`, \`hollow_close\`, \`re_litigated\`, or \`zombie_recurring\`.
-- **Verify 7 days later:** \`POST /crm/api/v2/meetings/outcomes/{outcome_id_or_uuid}/audit-lag\`
-  - Send \`{"status": "verified"}\` if commitments/next steps held, or \`{"status": "false_hit", "defect_code": "hollow_close"}\` if they slipped or ghosted.
+- **Close a held meeting:**
+  - \`--outcome hit\` requires \`--artifact-type\` (\`decision\`, \`task\`, \`deal_stage\`, \`next_meeting\`, \`disqualified\`) + \`--artifact "..."\` (returns \`HTTP 422\` without evidence) and arms \`lag_status: "pending_7d"\`.
+  - \`--outcome miss\` requires a closed-taxonomy \`--defect\`: \`status_theater\`, \`missing_decision_maker\`, \`unprepared_scope\`, \`orphan_action\`, \`hollow_close\`, \`re_litigated\`, or \`zombie_recurring\`.
+\`\`\`bash
+alchemy meetings close <outcome_id> --outcome hit --artifact-type next_meeting --artifact "Kickoff booked for Jan 4" --closer-score 6 --dry-run
+alchemy meetings close <outcome_id> --outcome miss --defect hollow_close --dry-run
+\`\`\`
+- **Verify 7 days later:**
+\`\`\`bash
+alchemy meetings audit <outcome_id> --status verified --dry-run
+alchemy meetings audit <outcome_id> --status false_hit --defect hollow_close --dry-run
+\`\`\`
 
 ### E. Weekly 5-Minute Performance Insights & Hard Triggers
-\`GET /crm/api/v2/meetings/performance/report?days=30\`
+\`\`\`bash
+alchemy meetings report --days 30
+\`\`\`
 - Returns \`metrics\` (\`show_rate_pct\`, \`verified_hit_rate_pct\`, \`false_hit_rate_pct\`, \`cost_per_outcome_hours\`, \`avg_host_talk_share_pct\`), \`host_scorecards\`, \`top_defects\`, \`totals.pending_lag_audits\`, and automated \`hard_triggers\`:
   - \`SUNSET_SERIES\` — recurring internal series \`< 70%\` Verified HIT over >= 3 sessions
   - \`CONSECUTIVE_MISSES\` — 2 consecutive \`MISS\`es in a series
@@ -144,6 +146,7 @@ Any MCP-capable client can connect directly via Streamable HTTP JSON-RPC:
 - Endpoint: \`https://engine.techfusion-alchemy.xyz/mcp\` (or \`https://engine.techfusion-alchemy.xyz/crm/api/v2/mcp\`)
 - Auth Header: \`Authorization: Bearer <scoped-api-key>\`
 - Campaign management tools: \`alchemy_list_campaigns\`, \`alchemy_update_campaign\`, \`alchemy_setup_campaign\`, \`alchemy_reset_campaign\`
+- Meeting lifecycle tools: \`alchemy_list_meeting_outcomes\`, \`alchemy_meeting_report\`, \`alchemy_meeting_prep\`, \`alchemy_ingest_meeting_artifact\`, \`alchemy_close_meeting_outcome\`
 
 ## 5. Scope Safety Rules
 - Every key is pinned to a single workspace (\`team:<id>\`) and enforced server-side.
