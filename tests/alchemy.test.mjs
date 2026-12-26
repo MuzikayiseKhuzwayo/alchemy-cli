@@ -140,9 +140,11 @@ test('alchemy skill get -o writes bundled versioned SKILL.md without network', a
     assert.equal(meta.installed_to, skillOut);
 
     const written = fs.readFileSync(skillOut, 'utf8');
-    assert.match(written, /metadata:\s*\n\s*version:\s*"1\.3\.1"/);
+    assert.match(written, /metadata:\s*\n\s*version:\s*"1\.4\.0"/);
     assert.match(written, /alchemy outreach campaigns update/);
     assert.match(written, /alchemy outreach campaigns setup/);
+    assert.match(written, /\/crm\/api\/v2\/meetings\/prep/);
+    assert.match(written, /\/crm\/api\/v2\/meetings\/performance\/report/);
     assert.match(written, /--with-sequence/);
     assert.match(written, /alchemy outreach campaigns reset/);
     assert.match(written, /alchemy skill get -o/);
